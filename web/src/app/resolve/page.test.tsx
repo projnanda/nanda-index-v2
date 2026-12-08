@@ -63,6 +63,54 @@ it("keeps a non-JSON HTTP runtime error classified by its HTTP status", async ()
   expect(await screen.findByText(/HTTP 503/)).toBeTruthy();
   vi.unstubAllGlobals();
 });
+
+// ── Talk with agent: A2A message/send (#58) ────────────────────────────────
+
+/** An A2A agent that answers message/send with a completed task, echoing the request id. */
+function a2aAgent(answer: (request: { id: unknown }) => unknown = (request) => ({
+  jsonrpc: "2.0", id: request.id, result: { kind: "task", id: "t1", status: { state: "completed" } },
+})) {
+  return vi.fn(async (_url: string, init: RequestInit) =>
+    new Response(JSON.stringify(answer(JSON.parse(String(init.body)))), { status: 200, headers: { "Content-Type": "application/json" } }));
+}
+
+it("sends a JSON-RPC message/send to the card's own url instead of an invented /run path", async () => {
+  vi.mocked(fetchFactsUrl).mockResolvedValue({ url: "https://example.org/a2a/" });
+  const agent = a2aAgent();
+  vi.stubGlobal("fetch", agent);
+  await submit();
+  fireEvent.change(await screen.findByDisplayValue("what time is it?"), { target: { value: "book a table" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(agent).toHaveBeenCalledTimes(1));
+  const [url, init] = agent.mock.calls[0]!;
+  expect(url).toBe("https://example.org/a2a/");
+  expect(init.method).toBe("POST");
+  const body = JSON.parse(String(init.body));
+  expect(body).toMatchObject({ jsonrpc: "2.0", method: "message/send" });
+  expect(body.params.message).toMatchObject({ kind: "message", role: "user", parts: [{ kind: "text", text: "book a table" }] });
+  expect(await screen.findByText(/"completed"/)).toBeTruthy();
+  expect(screen.getAllByText(/message\/send/).length).toBeGreaterThan(0);
+});
+
+it("reports a JSON-RPC error answer as a failed hop rather than a success", async () => {
+  vi.mocked(fetchFactsUrl).mockResolvedValue({ url: "https://example.org/a2a" });
+  vi.stubGlobal("fetch", a2aAgent((request) => ({ jsonrpc: "2.0", id: request.id, error: { code: -32601, message: "Method not found" } })));
+  await submit();
+  fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+  expect(await screen.findByText("JSON-RPC error -32601: Method not found")).toBeTruthy();
+});
+
+it("does not speak A2A to a card that is not an A2A agent card", async () => {
+  vi.mocked(fetchRegistryHop).mockResolvedValue(entryHop({ identifier, displayName: "Example", mediaType: "application/mcp-server-card+json", url: "https://example.org/mcp-card.json" }));
+  vi.mocked(fetchFactsUrl).mockResolvedValue({ url: "https://example.org/mcp" });
+  const runtime = vi.fn();
+  vi.stubGlobal("fetch", runtime);
+  await submit();
+  const explanation = await screen.findByText(/only invokes application\/a2a-agent-card\+json cards/);
+  expect(explanation.textContent).toContain("This card is application/mcp-server-card+json.");
+  expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+  expect(runtime).not.toHaveBeenCalled();
+});
 it("reports malformed source data and offers a retry instead of leaving the trace stuck", async () => {
   vi.mocked(fetchRegistryHop).mockResolvedValue(entryHop(null));
   await submit();
