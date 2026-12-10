@@ -100,6 +100,29 @@ it("reports a JSON-RPC error answer as a failed hop rather than a success", asyn
   expect(await screen.findByText("JSON-RPC error -32601: Method not found")).toBeTruthy();
 });
 
+it("talks to the JSON-RPC interface of a card that lists supportedInterfaces and has no url", async () => {
+  vi.mocked(fetchFactsUrl).mockResolvedValue({ supportedInterfaces: [
+    { url: "https://example.org/grpc", protocolBinding: "GRPC", protocolVersion: "0.3" },
+    { url: "https://example.org/rpc", protocolBinding: "JSONRPC", protocolVersion: "0.3" },
+  ] });
+  const agent = a2aAgent();
+  vi.stubGlobal("fetch", agent);
+  await submit();
+  fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+  await waitFor(() => expect(agent).toHaveBeenCalledTimes(1));
+  expect(agent.mock.calls[0]![0]).toBe("https://example.org/rpc");
+});
+
+it("does not post JSON-RPC to a card whose preferred transport is another", async () => {
+  vi.mocked(fetchFactsUrl).mockResolvedValue({ url: "https://example.org/grpc", preferredTransport: "GRPC" });
+  const runtime = vi.fn();
+  vi.stubGlobal("fetch", runtime);
+  await submit();
+  expect(await screen.findByText(/GRPC/, { selector: "p" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+  expect(runtime).not.toHaveBeenCalled();
+});
+
 it("does not speak A2A to a card that is not an A2A agent card", async () => {
   vi.mocked(fetchRegistryHop).mockResolvedValue(entryHop({ identifier, displayName: "Example", mediaType: "application/mcp-server-card+json", url: "https://example.org/mcp-card.json" }));
   vi.mocked(fetchFactsUrl).mockResolvedValue({ url: "https://example.org/mcp" });

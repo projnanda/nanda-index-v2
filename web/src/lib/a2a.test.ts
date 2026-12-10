@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { A2A_AGENT_CARD, A2aResponseError, messageSendRequest, readMessageSendResponse } from "./a2a";
+import { A2A_AGENT_CARD, A2aResponseError, jsonRpcEndpoint, messageSendRequest, readMessageSendResponse } from "./a2a";
 
 describe("messageSendRequest", () => {
   it("builds a JSON-RPC 2.0 message/send with a kind-tagged text part", () => {
@@ -65,5 +65,87 @@ describe("readMessageSendResponse", () => {
   it("refuses a result that answers a different request", () => {
     expect(() => readMessageSendResponse({ jsonrpc: "2.0", id: "other", result: {} }, "req-1"))
       .toThrow(/does not match/);
+  });
+});
+
+describe("jsonRpcEndpoint", () => {
+  it("uses a legacy card's url, whose transport defaults to JSON-RPC", () => {
+    expect(jsonRpcEndpoint({ url: "https://agent.example/a2a" })).toEqual({ url: "https://agent.example/a2a" });
+    expect(jsonRpcEndpoint({ url: "https://agent.example/a2a", preferredTransport: "JSONRPC" })).toEqual({ url: "https://agent.example/a2a" });
+  });
+
+  it("accepts a root-relative url, resolved by the page that fetched the card", () => {
+    expect(jsonRpcEndpoint({ url: "/api/resolve-examples/smb/runtime" })).toEqual({ url: "/api/resolve-examples/smb/runtime" });
+  });
+
+  it("follows a legacy card to its additional JSON-RPC interface when the preferred transport is another", () => {
+    const card = {
+      url: "https://agent.example/grpc", preferredTransport: "GRPC",
+      additionalInterfaces: [{ url: "https://agent.example/grpc", transport: "GRPC" }, { url: "https://agent.example/rpc", transport: "JSONRPC" }],
+    };
+    expect(jsonRpcEndpoint(card)).toEqual({ url: "https://agent.example/rpc" });
+  });
+
+  it("does not post JSON-RPC to a legacy card that offers only another transport", () => {
+    const result = jsonRpcEndpoint({ url: "https://agent.example/grpc", preferredTransport: "GRPC" });
+    expect(result).toEqual({ problem: expect.stringContaining("GRPC") });
+  });
+
+  it("picks the first JSON-RPC interface of a card that lists supportedInterfaces and has no url", () => {
+    const card = { supportedInterfaces: [
+      { url: "https://agent.example/rest", protocolBinding: "HTTP+JSON", protocolVersion: "0.3" },
+      { url: "https://agent.example/rpc-a", protocolBinding: "JSONRPC", protocolVersion: "0.3" },
+      { url: "https://agent.example/rpc-b", protocolBinding: "JSONRPC", protocolVersion: "0.3" },
+    ] };
+    expect(jsonRpcEndpoint(card)).toEqual({ url: "https://agent.example/rpc-a" });
+  });
+
+  it("prefers supportedInterfaces over a top-level url, as the index's validator does", () => {
+    const card = { url: "https://agent.example/legacy",
+      supportedInterfaces: [{ url: "https://agent.example/rpc", protocolBinding: "JSONRPC", protocolVersion: "0.3" }] };
+    expect(jsonRpcEndpoint(card)).toEqual({ url: "https://agent.example/rpc" });
+  });
+
+  it("skips a 1.0 JSON-RPC interface for a 0.3 one listed later", () => {
+    const card = { supportedInterfaces: [
+      { url: "https://agent.example/v1", protocolBinding: "JSONRPC", protocolVersion: "1.0" },
+      { url: "https://agent.example/v03", protocolBinding: "JSONRPC", protocolVersion: "0.3" },
+    ] };
+    expect(jsonRpcEndpoint(card)).toEqual({ url: "https://agent.example/v03" });
+  });
+
+  it("says so when the only JSON-RPC interface is A2A 1.0", () => {
+    const card = { supportedInterfaces: [{ url: "https://agent.example/v1", protocolBinding: "JSONRPC", protocolVersion: "1.0" }] };
+    expect(jsonRpcEndpoint(card)).toEqual({ problem: expect.stringMatching(/1\.0.*0\.3|0\.3.*1\.0/) });
+  });
+
+  it("says which bindings a card offers when none is JSON-RPC", () => {
+    const card = { supportedInterfaces: [
+      { url: "https://agent.example/g", protocolBinding: "GRPC", protocolVersion: "0.3" },
+      { url: "https://agent.example/h", protocolBinding: "HTTP+JSON", protocolVersion: "0.3" },
+    ] };
+    const result = jsonRpcEndpoint(card);
+    expect(result).toEqual({ problem: expect.stringContaining("GRPC") });
+    expect((result as { problem: string }).problem).toContain("HTTP+JSON");
+  });
+
+  it.each([
+    ["no url at all", {}],
+    ["a url that is not a string", { url: 42 }],
+    ["an empty interface list", { supportedInterfaces: [] }],
+  ])("finds no runtime url in a card with %s", (_label, card) => {
+    expect(jsonRpcEndpoint(card)).toEqual({ problem: "No runtime URL found in agent card." });
+  });
+
+  it.each(["javascript:alert(1)", "ftp://agent.example/a2a", "data:text/plain,x"])(
+    "refuses to post to a non-HTTP url (%s)", (url) => {
+      expect(jsonRpcEndpoint({ url })).toEqual({ problem: expect.stringContaining("HTTP") });
+      expect(jsonRpcEndpoint({ supportedInterfaces: [{ url, protocolBinding: "JSONRPC", protocolVersion: "0.3" }] }))
+        .toEqual({ problem: expect.stringContaining("HTTP") });
+    });
+
+  it("refuses a card that is not an object", () => {
+    expect(jsonRpcEndpoint(null)).toEqual({ problem: "No runtime URL found in agent card." });
+    expect(jsonRpcEndpoint(["https://agent.example"])).toEqual({ problem: "No runtime URL found in agent card." });
   });
 });

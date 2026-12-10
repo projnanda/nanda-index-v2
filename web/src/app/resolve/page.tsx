@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { noUrlExplanation } from "@/lib/svcbPointer";
 import { PERSONAL_DATA_CLASS } from "@/lib/analyticsPrivacy";
 import { LINK_PRIVACY_NOTE, isPersonalValue, navigateDiscovery, useDiscoveryLocation } from "@/lib/discoveryLocation";
-import { A2A_AGENT_CARD, A2aResponseError, messageSendRequest, readMessageSendResponse } from "@/lib/a2a";
+import { A2A_AGENT_CARD, A2aResponseError, jsonRpcEndpoint, messageSendRequest, readMessageSendResponse } from "@/lib/a2a";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -257,17 +257,17 @@ function ResolveTrace({ initialLocator, initialExample }: { initialLocator: stri
       facts = isDirectCard ? catalogEntry : await fetchFactsUrl(h3url);
       if (!current()) return;
       setHop3({ status: "ok", url: isDirectCard ? `Card received from ${h3url} at hop 2` : `GET ${h3url}`, data: facts });
-      // Hop 4 speaks A2A: an A2A agent serves JSON-RPC at the url its card advertises.
-      const endpoint = (facts as Record<string, unknown>)?.url as string | undefined;
+      // Hop 4 speaks A2A JSON-RPC, at the interface the card says serves it.
       const cardType = isDirectCard ? entryType : catalogEntry.mediaType;
-      if (!endpoint) {
-        setHop4({ status: "skipped", url: "No runtime URL found in agent card." });
-      } else if (cardType !== A2A_AGENT_CARD) {
+      const endpoint = jsonRpcEndpoint(facts);
+      if (cardType !== A2A_AGENT_CARD) {
         setHop4({ status: "skipped",
           url: `This card is ${cardType ? cardType : "of an undeclared type"}. Talk with agent sends A2A message/send, so it only invokes ${A2A_AGENT_CARD} cards.` });
+      } else if ("problem" in endpoint) {
+        setHop4({ status: "skipped", url: endpoint.problem });
       } else {
-        setAgentUrl(endpoint);
-        setHop4({ status: "idle", url: talkLabel(endpoint) });
+        setAgentUrl(endpoint.url);
+        setHop4({ status: "idle", url: talkLabel(endpoint.url) });
       }
     } catch (err) {
       if (!current()) return;
