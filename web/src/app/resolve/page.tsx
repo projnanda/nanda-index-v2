@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { noUrlExplanation } from "@/lib/svcbPointer";
 import { PERSONAL_DATA_CLASS } from "@/lib/analyticsPrivacy";
 import { LINK_PRIVACY_NOTE, isPersonalValue, navigateDiscovery, useDiscoveryLocation } from "@/lib/discoveryLocation";
+import { A2A_AGENT_CARD, A2aResponseError, jsonRpcEndpoint, messageSendRequest, readMessageSendResponse } from "@/lib/a2a";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -22,6 +23,9 @@ interface HopState {
 }
 
 const IDLE: HopState = { status: "idle" };
+
+/** How hop 4 is described: the URL the card advertises, and the A2A call made to it. */
+const talkLabel = (agentUrl: string) => `POST ${agentUrl} · A2A message/send`;
 
 // ── Components ────────────────────────────────────────────────────────────────
 
@@ -100,6 +104,7 @@ class InvalidDiscoveryResponse extends Error {}
 
 function hopError(error: unknown): string {
   if (error instanceof InvalidDiscoveryResponse) return error.message;
+  if (error instanceof A2aResponseError) return error.message;
   if (error instanceof ApiError) return `HTTP ${error.status}: ${error.message}`;
   if (error instanceof SyntaxError) return "The host returned a response that is not valid JSON.";
   return "The browser could not complete the request. Network, TLS, and cross-origin failures are not distinguishable here.";
@@ -134,7 +139,7 @@ function ResolveTrace({ initialLocator, initialExample }: { initialLocator: stri
   const [hop4, setHop4] = useState<HopState>(IDLE);
 
   // Step 4 talk state
-  const [agentRunUrl, setAgentRunUrl] = useState("");
+  const [agentUrl, setAgentUrl]       = useState("");
   const [taskInput, setTaskInput]     = useState("what time is it?");
   const [talking, setTalking]         = useState(false);
 
@@ -164,7 +169,7 @@ function ResolveTrace({ initialLocator, initialExample }: { initialLocator: stri
     if (from === 1) setHop1(IDLE);
     if (from <= 2) setHop2(IDLE);
     setHop3(IDLE); setHop4(IDLE);
-    setAgentRunUrl("");
+    setAgentUrl("");
     setTalking(false);
     setLatency(null);
     const t0 = performance.now();
@@ -252,14 +257,17 @@ function ResolveTrace({ initialLocator, initialExample }: { initialLocator: stri
       facts = isDirectCard ? catalogEntry : await fetchFactsUrl(h3url);
       if (!current()) return;
       setHop3({ status: "ok", url: isDirectCard ? `Card received from ${h3url} at hop 2` : `GET ${h3url}`, data: facts });
-      // Extract runtime endpoint for hop 4
-      const endpoint = (facts as Record<string, unknown>)?.url as string | undefined;
-      if (endpoint) {
-        const runUrl = `${endpoint.replace(/\/+$/, "")}/run`;
-        setAgentRunUrl(runUrl);
-        setHop4({ status: "idle", url: `POST ${runUrl}` });
+      // Hop 4 speaks A2A JSON-RPC, at the interface the card says serves it.
+      const cardType = isDirectCard ? entryType : catalogEntry.mediaType;
+      const endpoint = jsonRpcEndpoint(facts);
+      if (cardType !== A2A_AGENT_CARD) {
+        setHop4({ status: "skipped",
+          url: `This card is ${cardType ? cardType : "of an undeclared type"}. Talk with agent sends A2A message/send, so it only invokes ${A2A_AGENT_CARD} cards.` });
+      } else if ("problem" in endpoint) {
+        setHop4({ status: "skipped", url: endpoint.problem });
       } else {
-        setHop4({ status: "skipped", url: "No runtime URL found in agent card." });
+        setAgentUrl(endpoint.url);
+        setHop4({ status: "idle", url: talkLabel(endpoint.url) });
       }
     } catch (err) {
       if (!current()) return;
@@ -281,28 +289,26 @@ function ResolveTrace({ initialLocator, initialExample }: { initialLocator: stri
   }
 
   async function talkToAgent() {
-    if (!agentRunUrl) return;
+    if (!agentUrl) return;
     const run = generation.current;
     setTalking(true);
     setHop4((h) => ({ ...h, status: "loading" }));
     try {
-      const res = await fetch(agentRunUrl, {
+      const request = messageSendRequest(taskInput);
+      const res = await fetch(agentUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: `task-${Date.now()}`,
-          message: { role: "user", parts: [{ text: taskInput }] },
-        }),
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(request),
       });
       if (!res.ok) throw new ApiError(`Agent returned ${res.status}`, res.status);
-      const data = await res.json();
+      const data = readMessageSendResponse(await res.json(), request.id);
       if (run !== generation.current) return;
-      setHop4({ status: "ok", url: `POST ${agentRunUrl}`, data });
+      setHop4({ status: "ok", url: talkLabel(agentUrl), data });
     } catch (err) {
       if (run !== generation.current) return;
       setHop4({
         status: "error",
-        url: `POST ${agentRunUrl}`,
+        url: talkLabel(agentUrl),
         error: hopError(err),
       });
     } finally {
@@ -429,7 +435,7 @@ function ResolveTrace({ initialLocator, initialExample }: { initialLocator: stri
               busy={resolving || talking}
               onRetry={() => void talkToAgent()}
                         >
-                          {agentRunUrl && hop4.status !== "skipped" && (
+                          {agentUrl && hop4.status !== "skipped" && (
                             <form onSubmit={onTalk} className="flex gap-2 mt-1">
                               <input
                                 value={taskInput}

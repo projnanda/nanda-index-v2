@@ -15,7 +15,11 @@ for (const kind of ["catalog", "smb", "personal"]) {
   const card = direct ? source : await json(source.url);
   assert.equal(typeof card.name, "string");
   assert.ok(Array.isArray(card.skills));
-  const reply = await json(`${card.url}/run`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: "CI example check" }) });
-  assert.equal(reply.demonstration, true);
+  const request = { jsonrpc: "2.0", id: `ci-${kind}`, method: "message/send",
+    params: { message: { kind: "message", messageId: `ci-${kind}`, role: "user", parts: [{ kind: "text", text: "CI example check" }] } } };
+  const reply = await json(card.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) });
+  assert.equal(reply.jsonrpc, "2.0");
+  assert.equal(reply.id, request.id);
+  assert.equal(reply.result.metadata.demonstration, true);
   console.log(`${kind}: index, source, card and demonstration runtime passed`);
 }
