@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { AgentCandidate } from "@/lib/nanda-types";
 import { ApiError, fetchFactsUrl } from "@/lib/nanda-api";
+import { externalHref } from "@/lib/externalHref";
 import { JsonPanel } from "@/components/JsonPanel";
 
 const BASIS_LABEL: Record<AgentCandidate["provenance"]["basis"], string> = {
@@ -24,8 +25,14 @@ export function AgentCandidateCard({
     setResolving(true);
     setResolveError(null);
     setResolved(null);
+    const url = externalHref(candidate.url);
+    if (!url) {
+      setResolveError(`${candidate.url} is not an http(s) URL.`);
+      setResolving(false);
+      return;
+    }
     try {
-      const data = await fetchFactsUrl(candidate.url);
+      const data = await fetchFactsUrl(url);
       setResolved(data);
     } catch (err) {
       setResolveError(
@@ -55,7 +62,7 @@ export function AgentCandidateCard({
             <p className="mt-1 text-sm text-slate-600">{candidate.description}</p>
           )}
           <a
-            href={candidate.url}
+            href={externalHref(candidate.url)}
             target="_blank"
             rel="noopener noreferrer"
             className="mt-1 block truncate font-mono text-xs text-indigo-600 hover:underline"

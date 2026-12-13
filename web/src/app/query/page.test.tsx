@@ -141,6 +141,19 @@ it("follows a URN through the index and the registry, as a locator in the addres
   expect(searchIndexRecords).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["data:text/html,<h1>Sign in</h1>", null],
+  ["https://agent.example.org/a2a", "https://agent.example.org/a2a"],
+])("links a registry's agent url only when it is http(s): %s", async (agentUrl, href) => {
+  const urn = "urn:air:example.org:agent:demo";
+  const entry = { identifier: urn, displayName: "Example", type: "application/ai-catalog+json", url: "https://example.org", tags: [], updatedAt: "2026-01-01", extensions: {} };
+  vi.mocked(resolveAgent).mockResolvedValue({ locator: urn, identifier: "demo", match: "publisher", entry });
+  vi.mocked(fetchRegistryHop).mockResolvedValue({ kind: "entry", url: "https://example.org/agents/demo", entry: { identifier: urn, displayName: "Demo agent", url: agentUrl } as never });
+  run(urn);
+  const shown = await screen.findByText(agentUrl, { selector: "a" });
+  expect(shown.getAttribute("href")).toBe(href);
+});
+
 it("restores a personal locator from the fragment without putting it in the page query", async () => {
   const urn = "urn:air:host39.org:personal:ada@example.org";
   vi.mocked(resolveAgent).mockRejectedValue(new ApiError("not found", 404));

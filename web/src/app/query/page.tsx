@@ -9,6 +9,7 @@ import { TableEmptyState } from "@/components/TableEmptyState";
 import { AgentCandidateCard } from "@/components/AgentCandidateCard";
 import { ApiError, getIndexRecord, searchIndexRecords, resolveAgent, fetchRegistryHop, agenticSearch } from "@/lib/nanda-api";
 import { CatalogEntryNotFound } from "@/lib/catalogHop";
+import { externalHref } from "@/lib/externalHref";
 import type { IndexRecord, IndexCatalogEntry, SearchResponse, ResolveResponse, CatalogEntry, CatalogDocument, AgenticSearchResponse } from "@/lib/nanda-types";
 import { entryOps } from "@/lib/air";
 import { noUrlExplanation } from "@/lib/svcbPointer";
@@ -388,7 +389,7 @@ function QueryView({ initialQuery, initialMode }: { initialQuery: string; initia
                   {result.agent.description && (
                     <p className="text-sm text-slate-600">{result.agent.description}</p>
                   )}
-                  <a href={result.agent.url} target="_blank" rel="noopener noreferrer"
+                  <a href={externalHref(result.agent.url)} target="_blank" rel="noopener noreferrer"
                     className="block truncate font-mono text-xs text-indigo-600 hover:underline">
                     {result.agent.url}
                   </a>
