@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 
+from .discovery import USER_AGENT
 from .folds import slot_ref
 from .signing import SCHEME_V02, AgentSignature, BearerToken
 from .transport import NEEDS_CREDENTIAL, Answer, json_text_message, send
@@ -158,7 +159,7 @@ def fetch_receipt(venue_url: str, receipt_id: str, *, timeout: float = 25.0) -> 
     import urllib.request
 
     request = urllib.request.Request(
-        venue_url.rstrip("/") + "/receipts", headers={"Accept": "application/json"}
+        venue_url.rstrip("/") + "/receipts", headers={"Accept": "application/json", "User-Agent": USER_AGENT}
     )
     with urllib.request.urlopen(request, timeout=timeout) as response:
         payload = json.loads(response.read(2_000_000).decode())

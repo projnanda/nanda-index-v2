@@ -18,6 +18,7 @@ __all__ = [
     "PUBLIC_INDEX",
     "RESOLVED",
     "SEARCHED",
+    "USER_AGENT",
     "Counterparty",
     "UnsafeUrlError",
     "entry_claims",
@@ -27,6 +28,9 @@ __all__ = [
 ]
 
 PUBLIC_INDEX = "https://api.nandaindex.org"
+
+#: Sent on every urllib request. Cloudflare in front of the index 403s the default ``Python-urllib/*``.
+USER_AGENT = "index-v2-demo/0.1.0 (+https://github.com/projnanda/nanda-index-v2)"
 
 #: How a counterparty's address came to be known. These are not decorations: a
 #: claim is only as strong as its weakest hop, and a reader cannot tell them
@@ -161,7 +165,7 @@ def _open(request: urllib.request.Request, *, timeout: float, addresses: list[st
 def fetch_json(url: str, *, timeout: float) -> Any:
     """GET a registrant-supplied URL as JSON, through the guard above."""
     addresses = _checked_addresses(url)
-    request = urllib.request.Request(url, headers={"Accept": "application/json"})
+    request = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": USER_AGENT})
     with _open(request, timeout=timeout, addresses=addresses) as response:
         return json.loads(response.read(500_000).decode())
 

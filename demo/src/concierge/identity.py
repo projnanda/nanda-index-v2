@@ -18,6 +18,8 @@ from typing import Any
 import base58
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from .discovery import USER_AGENT
+
 __all__ = [
     "Identity",
     "RegistrationError",
@@ -155,8 +157,11 @@ class RegistrationError(RuntimeError):
 def resolve(index_url: str, urn: str, *, timeout: float = 20.0) -> dict[str, Any] | None:
     """The current record for ``urn``, or None when the index carries none."""
     query = urllib.parse.urlencode({"id": urn})
+    request = urllib.request.Request(
+        f"{index_url.rstrip('/')}/v1/resolve?{query}", headers={"User-Agent": USER_AGENT}
+    )
     try:
-        with urllib.request.urlopen(f"{index_url.rstrip('/')}/v1/resolve?{query}", timeout=timeout) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.loads(response.read(200_000).decode()).get("record")
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
@@ -166,7 +171,10 @@ def resolve(index_url: str, urn: str, *, timeout: float = 20.0) -> dict[str, Any
 
 def _post(url: str, payload: dict[str, Any], *, timeout: float) -> dict[str, Any]:
     request = urllib.request.Request(
-        url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST"
+        url,
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
+        method="POST",
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:

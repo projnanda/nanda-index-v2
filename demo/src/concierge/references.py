@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from . import config
+from .discovery import USER_AGENT
 
 __all__ = ["Reference", "catalogue", "probe_all"]
 
@@ -131,7 +132,9 @@ _ORG_SERVERS = config.ORG_SERVERS
 
 def _probe(ref: Reference) -> Reference:
     url = ref.url.rstrip("/") + ref.health_path
-    request = urllib.request.Request(url, headers={"Accept": "application/json"}, method="GET")
+    request = urllib.request.Request(
+        url, headers={"Accept": "application/json", "User-Agent": USER_AGENT}, method="GET"
+    )
     try:
         with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
             body = response.read(4000)
