@@ -25,8 +25,14 @@ export function AgentCandidateCard({
     setResolving(true);
     setResolveError(null);
     setResolved(null);
+    const url = externalHref(candidate.url);
+    if (!url) {
+      setResolveError(`${candidate.url} is not an http(s) URL.`);
+      setResolving(false);
+      return;
+    }
     try {
-      const data = await fetchFactsUrl(candidate.url);
+      const data = await fetchFactsUrl(url);
       setResolved(data);
     } catch (err) {
       setResolveError(
