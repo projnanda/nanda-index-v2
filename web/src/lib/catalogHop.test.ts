@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { CatalogEntryNotFound, planRegistryHop, resolveRegistryHop } from "./catalogHop";
+import { CatalogEntryNotFound, planRegistryHop, resolveRegistryHop, urlFromDocument } from "./catalogHop";
 import type { ResolveResponse } from "./nanda-types";
 
 const CATALOG = "application/ai-catalog+json";
@@ -122,5 +122,22 @@ describe("resolve example presets", () => {
     expect(steps).toHaveLength(1);
     expect(steps[0]!.url.startsWith(prefix)).toBe(true);
     expect(exampleResponse(kind, steps[0]!.url.slice(prefix.length).split("/"))).not.toBeNull();
+  });
+});
+
+describe("urlFromDocument", () => {
+  it("resolves a relative URL against the document it came from, not this site", () => {
+    expect(urlFromDocument("/a2a", "https://agent.example/card.json")).toBe("https://agent.example/a2a");
+    expect(urlFromDocument("rpc", "https://agent.example/cards/x.json")).toBe("https://agent.example/cards/rpc");
+    expect(urlFromDocument("//other.example/a2a", "https://agent.example/card.json")).toBe("https://other.example/a2a");
+  });
+
+  it("keeps an absolute URL as written", () => {
+    expect(urlFromDocument("https://runtime.example", "https://agent.example/card.json")).toBe("https://runtime.example");
+  });
+
+  it("leaves a URL alone when the document itself came from this site", () => {
+    // The hosted resolve examples link root-relative all the way down.
+    expect(urlFromDocument("/api/resolve-examples/smb/runtime", "/api/resolve-examples/smb/card")).toBe("/api/resolve-examples/smb/runtime");
   });
 });

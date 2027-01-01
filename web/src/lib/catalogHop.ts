@@ -55,6 +55,22 @@ export function isCatalogDocumentUrl(url: string): boolean {
   }
 }
 
+/** A URL read from a fetched document, resolved against that document's URL rather than this site. */
+export function urlFromDocument(url: string, documentUrl: string): string {
+  try {
+    new URL(url);
+    return url;
+  } catch {
+    // Relative: fall through.
+  }
+  try {
+    return new URL(url, documentUrl).href;
+  } catch {
+    // A root-relative document URL is this site's own examples: keep the URL same-origin.
+    return url;
+  }
+}
+
 /** The publisher's static catalog at its origin's well-known path. */
 export function wellKnownCatalogUrl(url: string): string {
   return `${new URL(url).origin}/.well-known/ai-catalog.json`;

@@ -3,7 +3,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { PageShell } from "@/components/PageShell";
 import { ApiError, resolveAgent, fetchRegistryHop, fetchFactsUrl } from "@/lib/nanda-api";
-import { CatalogEntryNotFound, isSingleResourceType, planRegistryHop } from "@/lib/catalogHop";
+import { CatalogEntryNotFound, isSingleResourceType, planRegistryHop, urlFromDocument } from "@/lib/catalogHop";
 import type { ResolveResponse, CatalogEntry } from "@/lib/nanda-types";
 import { resolutionSummary, type HopStatus } from "@/lib/resolutionStatus";
 import { resolveExamples, type ExampleKind } from "@/lib/resolveExamples";
@@ -125,6 +125,8 @@ function ResolveTrace({ initialLocator, initialExample }: { initialLocator: stri
   const [traceLocator, setTraceLocator] = useState("");
   const [traceExample, setTraceExample] = useState<ExampleKind | null>(null);
   const generation = useRef(0);
+  // Where hop 2 read the catalog entry, so a retried hop 3 resolves its url the same way.
+  const sourceUrl = useRef("");
   const [resolving, setResolving] = useState(false);
   const [latency, setLatency]   = useState<number | null>(null);
 
@@ -218,6 +220,7 @@ function ResolveTrace({ initialLocator, initialExample }: { initialLocator: stri
         return;
       }
       catalogEntry = hop.entry;
+      sourceUrl.current = hop.url;
       if (!catalogEntry || typeof catalogEntry !== "object" || Array.isArray(catalogEntry)) {
         throw new InvalidDiscoveryResponse("The source response must be a JSON object containing a catalog entry or card.");
       }
@@ -236,7 +239,7 @@ function ResolveTrace({ initialLocator, initialExample }: { initialLocator: stri
     }
 
     // ── Hop 3: Agent facts URL ─────────────────────────────────────────────
-    const h3url = isDirectCard ? entryUrl : catalogEntry.url;
+    const h3url = isDirectCard ? entryUrl : catalogEntry.url && urlFromDocument(catalogEntry.url, sourceUrl.current);
     if (!h3url) {
       setHop3({ status: "skipped", url: "Catalog entry embeds the artifact inline (no URL to fetch)." });
       setHop4({ status: "skipped" });
@@ -255,7 +258,7 @@ function ResolveTrace({ initialLocator, initialExample }: { initialLocator: stri
       // Extract runtime endpoint for hop 4
       const endpoint = (facts as Record<string, unknown>)?.url as string | undefined;
       if (endpoint) {
-        const runUrl = `${endpoint.replace(/\/+$/, "")}/run`;
+        const runUrl = `${urlFromDocument(endpoint, h3url).replace(/\/+$/, "")}/run`;
         setAgentRunUrl(runUrl);
         setHop4({ status: "idle", url: `POST ${runUrl}` });
       } else {
