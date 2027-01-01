@@ -63,6 +63,30 @@ it("keeps a non-JSON HTTP runtime error classified by its HTTP status", async ()
   expect(await screen.findByText(/HTTP 503/)).toBeTruthy();
   vi.unstubAllGlobals();
 });
+it("resolves a relative runtime url against the card's own URL, not this site", async () => {
+  vi.mocked(fetchFactsUrl).mockResolvedValue({ url: "/a2a" });
+  const runtime = vi.fn().mockResolvedValue(Response.json({ ok: true }));
+  vi.stubGlobal("fetch", runtime);
+  await submit();
+  fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+  await waitFor(() => expect(runtime).toHaveBeenCalledTimes(1));
+  expect(runtime.mock.calls[0]![0]).toBe("https://example.org/a2a/run");
+});
+it("resolves a relative card url against the source it was listed in", async () => {
+  vi.mocked(fetchRegistryHop).mockResolvedValue(entryHop({ identifier, displayName: "Example", mediaType: "application/a2a-agent-card+json", url: "/card.json" }));
+  vi.mocked(fetchFactsUrl).mockResolvedValue({ name: "Example" });
+  await submit();
+  await screen.findByText(/Index, source and card fetched/);
+  expect(fetchFactsUrl).toHaveBeenCalledWith("https://example.org/card.json");
+});
+it("keeps resolving against the source when the card hop is retried", async () => {
+  vi.mocked(fetchRegistryHop).mockResolvedValue(entryHop({ identifier, displayName: "Example", mediaType: "application/a2a-agent-card+json", url: "/card.json" }));
+  vi.mocked(fetchFactsUrl).mockRejectedValueOnce(new SyntaxError("invalid")).mockResolvedValueOnce({ name: "Example" });
+  await submit();
+  fireEvent.click(await screen.findByRole("button", { name: "Retry Agent Card" }));
+  await waitFor(() => expect(fetchFactsUrl).toHaveBeenCalledTimes(2));
+  expect(fetchFactsUrl).toHaveBeenLastCalledWith("https://example.org/card.json");
+});
 it("reports malformed source data and offers a retry instead of leaving the trace stuck", async () => {
   vi.mocked(fetchRegistryHop).mockResolvedValue(entryHop(null));
   await submit();
